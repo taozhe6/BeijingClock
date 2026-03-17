@@ -7,7 +7,7 @@ class AppDel: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateTime()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.updateTime()
         }
         RunLoop.main.add(timer!, forMode: .common)
@@ -25,11 +25,8 @@ class AppDel: NSObject, NSApplicationDelegate {
         let timeStr = fmt.string(from: Date())
 
         if let btn = statusItem.button {
-            let attributed = NSMutableAttributedString(string: timeStr)
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
-            attributed.addAttribute(.font, value: font,
-                                    range: NSRange(location: 0, length: attributed.length))
-            btn.attributedTitle = attributed
+            btn.title = timeStr
+            btn.font = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
         }
     }
 
