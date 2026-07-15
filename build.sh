@@ -1,14 +1,23 @@
 #!/bin/bash
-set -e
-cd "$(dirname "$0")"
+set -euo pipefail
 
-APP="Beijing Clock"
-swiftc -O -o BeijingClock BeijingClock.swift -target arm64-apple-macos13 -framework AppKit 2>&1
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD_DIR="$ROOT/.build"
+APP="$BUILD_DIR/Beijing Clock.app"
+BINARY="$BUILD_DIR/BeijingClock"
 
-rm -rf "$APP.app"
-mkdir -p "$APP.app/Contents/MacOS"
-mv BeijingClock "$APP.app/Contents/MacOS/"
-cp Info.plist "$APP.app/Contents/"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-echo "✅ $APP.app built"
-echo "   open '$APP.app'"
+swiftc -O \
+  -o "$BINARY" \
+  "$ROOT/BeijingClock.swift" \
+  -target arm64-apple-macos13 \
+  -framework AppKit
+
+mv "$BINARY" "$APP/Contents/MacOS/"
+cp "$ROOT/Info.plist" "$APP/Contents/"
+cp "$ROOT/assets/BeijingClock.icns" "$APP/Contents/Resources/"
+
+echo "✅ $APP built"
+echo "   open '$APP'"
