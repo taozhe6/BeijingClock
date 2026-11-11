@@ -27,29 +27,38 @@ final class ClockMenuItemView: NSView {
     func update(title: String) {
         label.stringValue = title
         label.setAccessibilityLabel(title)
+        let fitting = label.intrinsicContentSize
+        let requiredWidth = ceil(fitting.width) + 16
+        let requiredHeight = max(22, ceil(fitting.height) + 6)
+        if frame.height == 0 || requiredWidth > frame.width {
+            frame.size = NSSize(width: max(frame.width, requiredWidth), height: requiredHeight)
+        }
         label.needsDisplay = true
         needsDisplay = true
         window?.displayIfNeeded()
     }
 }
 
-class AppDel: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    var statusItem: NSStatusItem!
-    var minuteTimer: Timer?
-    var secondTimer: Timer?
+final class AppDel: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var statusItem: NSStatusItem!
+    private var activityToken: NSObjectProtocol?
+    private let minuteTimer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+    private var minuteTimerStarted = false
+    private var secondTimer: Timer?
 
-    let menu = NSMenu()
-    let infoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    let clockMenuView = ClockMenuItemView(frame: .zero)
+    private let menu = NSMenu()
+    private let infoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let clockMenuView = ClockMenuItemView(frame: .zero)
 
-    lazy var menuBarFormatter: DateFormatter = {
+    private lazy var menuBarFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
         formatter.dateFormat = "HH:mm"
         return formatter
     }()
 
-    lazy var detailFormatter: DateFormatter = {
+    private lazy var detailFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
         formatter.dateFormat = "yyyy-MM-dd EEEE HH:mm:ss"
@@ -57,72 +66,129 @@ class AppDel: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return formatter
     }()
 
-    func applicationDidFinishLaunching(_ n: Notification) {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep,
+            reason: "Keep menu bar Beijing clock synchronized to wall-clock minutes"
+        )
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        updateTime()
-        scheduleMinuteTimer()
+        statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
 
         infoItem.isEnabled = false
+        infoItem.view = clockMenuView
         menu.delegate = self
         menu.addItem(infoItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
         updateMenuDetail()
-        let standardMenuSize = menu.size
-        let menuWithoutInfo = NSMenu()
-        menuWithoutInfo.addItem(.separator())
-        menuWithoutInfo.addItem(withTitle: "退出", action: nil, keyEquivalent: "q")
-        let standardRowHeight = standardMenuSize.height - menuWithoutInfo.size.height
-        let contentWidth = ceil(clockMenuView.label.intrinsicContentSize.width) + 16
-        clockMenuView.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: max(menuWithoutInfo.size.width, contentWidth),
-            height: standardRowHeight
-        )
-        infoItem.view = clockMenuView
         statusItem.menu = menu
-    }
 
-    func updateTime() {
-        if let btn = statusItem.button {
-            btn.title = menuBarFormatter.string(from: Date())
-            btn.font = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
+        minuteTimer.setEventHandler { [weak self] in
+            self?.refreshClockAndScheduleNextMinute()
         }
+        refreshClockAndScheduleNextMinute()
+        minuteTimer.resume()
+        minuteTimerStarted = true
+
+        registerSystemObservers()
     }
 
-    func scheduleMinuteTimer() {
-        let now = Date()
-        let nextMinute = Date(
-            timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 1) * 60
+    private func registerSystemObservers() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let wakeNotifications: [Notification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in wakeNotifications {
+            wsCenter.addObserver(
+                self,
+                selector: #selector(handleSystemClockOrWakeEvent(_:)),
+                name: name,
+                object: nil
+            )
+        }
+
+        let defaultCenter = NotificationCenter.default
+        let clockNotifications: [Notification.Name] = [
+            .NSSystemClockDidChange,
+            .NSSystemTimeZoneDidChange,
+            .NSCalendarDayChanged
+        ]
+        for name in clockNotifications {
+            defaultCenter.addObserver(
+                self,
+                selector: #selector(handleSystemClockOrWakeEvent(_:)),
+                name: name,
+                object: nil
+            )
+        }
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleSystemClockOrWakeEvent(_:)),
+            name: Notification.Name("com.apple.screenIsUnlocked"),
+            object: nil
         )
-        let timer = Timer(fire: nextMinute, interval: 60, repeats: true) { [weak self] _ in
-            self?.updateTime()
-        }
-        timer.tolerance = 0.5
-        RunLoop.main.add(timer, forMode: .common)
-        minuteTimer = timer
     }
 
-    func updateMenuDetail() {
-        let title = "北京时间: \(detailFormatter.string(from: Date()))"
+    @objc private func handleSystemClockOrWakeEvent(_ notification: Notification) {
+        if Thread.isMainThread {
+            refreshClockAndScheduleNextMinute()
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshClockAndScheduleNextMinute()
+            }
+        }
+    }
+
+    private func refreshClockAndScheduleNextMinute() {
+        let now = Date()
+        updateTime(now: now)
+        if secondTimer != nil {
+            updateMenuDetail(now: now)
+        }
+        scheduleNextMinute(after: now)
+    }
+
+    private func updateTime(now: Date = Date()) {
+        statusItem.button?.title = menuBarFormatter.string(from: now)
+    }
+
+    private func scheduleNextMinute(after now: Date) {
+        let nextBoundary = (floor(now.timeIntervalSince1970 / 60.0) + 1.0) * 60.0 + 0.02
+        let wholeSeconds = floor(nextBoundary)
+        let nanoseconds = Int((nextBoundary - wholeSeconds) * 1_000_000_000)
+        let wallDeadline = DispatchWallTime(
+            timespec: timespec(tv_sec: Int(wholeSeconds), tv_nsec: nanoseconds)
+        )
+        minuteTimer.schedule(wallDeadline: wallDeadline, leeway: .milliseconds(15))
+    }
+
+    private func updateMenuDetail(now: Date = Date()) {
+        let title = "北京时间: \(detailFormatter.string(from: now))"
         clockMenuView.update(title: title)
     }
 
-    func startSecondTimer() {
+    private func scheduleNextSecond() {
         secondTimer?.invalidate()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            self?.updateMenuDetail()
+        let now = Date()
+        let nextSecond = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970) + 1.01)
+        let timer = Timer(fire: nextSecond, interval: 1.0, repeats: true) { [weak self] _ in
+            let tickNow = Date()
+            self?.updateMenuDetail(now: tickNow)
+            self?.updateTime(now: tickNow)
         }
-        timer.tolerance = 0.05
+        timer.tolerance = 0.02
         RunLoop.main.add(timer, forMode: .common)
         secondTimer = timer
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        refreshClockAndScheduleNextMinute()
         updateMenuDetail()
-        startSecondTimer()
+        scheduleNextSecond()
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -131,11 +197,18 @@ class AppDel: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        minuteTimer?.invalidate()
         secondTimer?.invalidate()
+        if minuteTimerStarted {
+            minuteTimer.cancel()
+        }
+        if let token = activityToken {
+            ProcessInfo.processInfo.endActivity(token)
+        }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
 }
 
 let app = NSApplication.shared
