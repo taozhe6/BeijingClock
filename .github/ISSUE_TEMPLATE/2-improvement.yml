@@ -1,0 +1,38 @@
+name: "体验调优 (Improvement)"
+description: "菜单栏胶囊横向宽度压缩、苹果 HIG 图标打磨、排版对齐或唤醒细节优化"
+title: "improve(menubar): "
+labels: ["P2", "type:improvement", "status:triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: "所属模块域"
+      multiple: true
+      options:
+        - "area:menubar（NSStatusItem 状态项 / 胶囊横向排版 / 下拉菜单视图）"
+        - "area:icon（AppIcon / BeijingClock.icns 应用图标与视觉资产）"
+        - "area:timer（Asia/Shanghai 分钟与秒级定时器 / 休眠唤醒与时钟监听）"
+        - "area:build（build.sh 编译打包 / Info.plist 签名 / LaunchAgent 自启）"
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: "当前摩擦点与期望效果"
+      placeholder: "日常菜单栏占用、图标细节摩擦及改完后的目标视觉体验"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence_dir
+    attributes:
+      label: "纯数字证据目录（issues/<单号>/）与关联会话锚点"
+      placeholder: "远端 issue-evidence 分支 issues/<单号>/、本机 _archive/issue-evidence/BeijingClock/<单号>/ 及关联对话标题"
+    validations:
+      required: false
+  - type: textarea
+    id: plan
+    attributes:
+      label: "落点与待拍板项"
+      placeholder: "涉及源码或资产路径；存在视觉与交互取舍时给出 D1 的 A（推荐）/ B 与判断依据"
+    validations:
+      required: false

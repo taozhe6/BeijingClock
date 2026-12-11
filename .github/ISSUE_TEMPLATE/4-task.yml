@@ -1,0 +1,31 @@
+name: "工程维护 (Task)"
+description: "构建签名升级、LaunchAgent 自启收敛、图标生成脚本化或代码清理"
+title: "chore(clock): "
+labels: ["P2", "type:task", "status:triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: "所属模块域"
+      multiple: true
+      options:
+        - "area:build（build.sh 编译打包 / Info.plist 签名 / LaunchAgent 自启）"
+        - "area:menubar（NSStatusItem 状态项 / 胶囊横向排版 / 下拉菜单视图）"
+        - "area:icon（AppIcon / BeijingClock.icns 应用图标与视觉资产）"
+        - "area:timer（Asia/Shanghai 分钟与秒级定时器 / 休眠唤醒与时钟监听）"
+    validations:
+      required: true
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "核销清单与解锁条件"
+      placeholder: "- [ ] 复核项、构建签名检查或实机留证关闭标准"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence_dir
+    attributes:
+      label: "纯数字证据目录（issues/<单号>/）与关联会话锚点"
+      placeholder: "远端 issue-evidence 分支 issues/<单号>/、本机 _archive/issue-evidence/BeijingClock/<单号>/ 及关联对话标题"
+    validations:
+      required: false
