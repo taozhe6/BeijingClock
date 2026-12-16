@@ -12,6 +12,7 @@ import pwd
 import re
 import signal
 import subprocess
+import tempfile
 
 REPO = "taozhe6/BeijingClock"
 PRIORITIES = ("P0", "P1", "P2", "P3")
@@ -327,16 +328,55 @@ def check_blocked_issue(issue: dict, apply_unlock: bool) -> None:
         print(f"  -> 已自动解锁 #{issue['number']} 为 status:ready")
 
 
-def cmd_patrol(args: argparse.Namespace) -> None:
-    issues = fetch_open_issues()
-    sync_form_labels(issues, args.apply)
-    check_stale_locks(issues, args.apply)
-    triage = [i["number"] for i in issues if has_label(i, "status:triage")]
-    blocked = [i for i in issues if has_label(i, "status:blocked")]
-    print(f"Triage 待分诊: {triage}")
-    for issue in blocked:
-        check_blocked_issue(issue, args.apply)
+def sync_single_form_issue(i: dict, apply_changes: bool) -> None:
+    d, body = split_dimensions([l["name"] for l in i["labels"]]), i.get("body") or ""
+    pm = re.search(r"###\s*初始优先级\s+([\s\S]*?)(?=\n###\s|\Z)", body)
+    ph = re.search(r"\b(P[0-3])\b", pm.group(1)) if pm else None
+    prio = ph.group(1) if (ph and not d["priority"]) else ""
+    am = re.search(r"###\s*所属模块域\s+([\s\S]*?)(?=\n###\s|\Z)", body)
+    areas = tuple(a for a in dict.fromkeys(FORM_AREA_RE.findall(am.group(1))) if a in AREAS) if (am and not d["area"]) else ()
+    cleaned = strip_no_response_sections(body)
+    body_dirty = bool(cleaned and cleaned != body.strip())
+    if not (prio or areas or body_dirty) or not apply_changes:
+        return
+    if prio or areas:
+        print(f"Form Sync #{i['number']} -> {apply_atomic_labels(i['number'], priority=prio, areas=areas)}")
+    if body_dirty:
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+            tf.write(cleaned + "\n")
+            tmp_p = Path(tf.name)
+        try:
+            run_gh(["issue", "edit", str(i["number"]), "--repo", REPO, "--body-file", str(tmp_p)])
+        finally:
+            tmp_p.unlink(missing_ok=True)
 
+
+def sync_single_form_issue(i: dict, apply_changes: bool) -> None:
+    d, body = split_dimensions([l["name"] for l in i["labels"]]), i.get("body") or ""
+    pm = re.search(r"###\s*初始优先级\s+([\s\S]*?)(?=\n###\s|\Z)", body)
+    ph = re.search(r"\b(P[0-3])\b", pm.group(1)) if pm else None
+    prio = ph.group(1) if (ph and not d["priority"]) else ""
+    am = re.search(r"###\s*所属模块域\s+([\s\S]*?)(?=\n###\s|\Z)", body)
+    areas = tuple(a for a in dict.fromkeys(FORM_AREA_RE.findall(am.group(1))) if a in AREAS) if (am and not d["area"]) else ()
+    cleaned = strip_no_response_sections(body)
+    body_dirty = bool(cleaned and cleaned != body.strip())
+    if not (prio or areas or body_dirty) or not apply_changes:
+        return
+    if prio or areas:
+        print(f"Form Sync #{i['number']} -> {apply_atomic_labels(i['number'], priority=prio, areas=areas)}")
+    if body_dirty:
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+            tf.write(cleaned + "\n")
+            tmp_p = Path(tf.name)
+        try:
+            run_gh(["issue", "edit", str(i["number"]), "--repo", REPO, "--body-file", str(tmp_p)])
+        finally:
+            tmp_p.unlink(missing_ok=True)
+
+
+def cmd_patrol(args: argparse.Namespace) -> None:
+    for i in fetch_open_issues():
+        sync_single_form_issue(i, args.apply)
 
 def apply_atomic_labels(
     number: int,
@@ -399,6 +439,14 @@ BAD_EVIDENCE_RE = re.compile(
     r"issue-evidence/(?:(?:tree|blob)/issue-evidence/)?(?:archives\b|[A-Za-z0-9_.-]+/(?:archives\b|\d{6,}))"
 )
 NO_RESPONSE_VALUES = ("_no response_", "*no response*", "no response")
+EMPTY_SEC_RE = re.compile(
+    r"\n*#{2,3}\s+[^\n]+\n+\s*(?:_No response_|\*No response\*)\s*(?=\n+#{2,3}\s|\Z)",
+    re.IGNORECASE,
+)
+
+
+def strip_no_response_sections(body: str) -> str:
+    return EMPTY_SEC_RE.sub("", body or "").strip()
 
 
 def required_form_labels(full_type: str) -> list[str]:

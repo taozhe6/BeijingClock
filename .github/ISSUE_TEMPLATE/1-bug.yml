@@ -38,6 +38,7 @@ body:
     id: evidence_dir
     attributes:
       label: "纯数字证据目录（issues/<单号>/）与关联会话锚点"
+      description: "选填：留空提交后将自动隐藏空白段；Agent 排障或有外部附件时按实填写"
       placeholder: "远端 issue-evidence 分支 issues/<单号>/、本机 _archive/issue-evidence/BeijingClock/<单号>/ 及关联对话标题"
     validations:
       required: false
@@ -45,6 +46,7 @@ body:
     id: resolution
     attributes:
       label: "根因与处置方案"
+      description: "选填：留空提交后将自动隐藏空白段；Agent 排障或有外部附件时按实填写"
       placeholder: "写明改动文件与实机验证条件；涉及方向或交互取舍时按 D1 列出 A（推荐）/ B"
     validations:
       required: false
