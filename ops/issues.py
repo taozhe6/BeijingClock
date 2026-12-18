@@ -34,7 +34,7 @@ SECTIONS = (
     ("status:needs-decision", "DECISION 待拍板分岔"),
     ("status:blocked", "BLOCKED 外部挂起与实机留证"),
 )
-DECISION_RE = re.compile(r"^\s*[-*\d.]+\s*(?:\*\*)?(D\d+[^*\n]*)(?:\*\*)?(.*)$")
+DECISION_RE = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(\*\*D\d+\b[^*\n]*\*\*|D\d+\b[^:：\n]*)(.*)$")
 UPSTREAM_RE = re.compile(
     r"(?:https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(\d+)"
     r"|(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+))"
@@ -106,7 +106,7 @@ def extract_decisions(body: str) -> list[str]:
         match = DECISION_RE.match(raw_line)
         if not match:
             continue
-        head = match.group(1).strip()
+        head = match.group(1).strip("* ")
         rest = match.group(2).strip().lstrip("：:").strip()
         snippet = f"{head}: {rest}" if rest else head
         items.append(snippet[:140] + ("..." if len(snippet) > 140 else ""))
@@ -351,32 +351,14 @@ def sync_single_form_issue(i: dict, apply_changes: bool) -> None:
             tmp_p.unlink(missing_ok=True)
 
 
-def sync_single_form_issue(i: dict, apply_changes: bool) -> None:
-    d, body = split_dimensions([l["name"] for l in i["labels"]]), i.get("body") or ""
-    pm = re.search(r"###\s*初始优先级\s+([\s\S]*?)(?=\n###\s|\Z)", body)
-    ph = re.search(r"\b(P[0-3])\b", pm.group(1)) if pm else None
-    prio = ph.group(1) if (ph and not d["priority"]) else ""
-    am = re.search(r"###\s*所属模块域\s+([\s\S]*?)(?=\n###\s|\Z)", body)
-    areas = tuple(a for a in dict.fromkeys(FORM_AREA_RE.findall(am.group(1))) if a in AREAS) if (am and not d["area"]) else ()
-    cleaned = strip_no_response_sections(body)
-    body_dirty = bool(cleaned and cleaned != body.strip())
-    if not (prio or areas or body_dirty) or not apply_changes:
-        return
-    if prio or areas:
-        print(f"Form Sync #{i['number']} -> {apply_atomic_labels(i['number'], priority=prio, areas=areas)}")
-    if body_dirty:
-        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
-            tf.write(cleaned + "\n")
-            tmp_p = Path(tf.name)
-        try:
-            run_gh(["issue", "edit", str(i["number"]), "--repo", REPO, "--body-file", str(tmp_p)])
-        finally:
-            tmp_p.unlink(missing_ok=True)
-
-
 def cmd_patrol(args: argparse.Namespace) -> None:
-    for i in fetch_open_issues():
+    issues = fetch_open_issues()
+    for i in issues:
         sync_single_form_issue(i, args.apply)
+    check_stale_locks(issues, args.apply)
+    for i in issues:
+        if has_label(i, "status:blocked"):
+            check_blocked_issue(i, args.apply)
 
 def apply_atomic_labels(
     number: int,
